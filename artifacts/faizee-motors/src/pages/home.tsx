@@ -8,25 +8,41 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/hooks/use-toast";
-import { CheckCircle, Upload, Camera, Bike, FileText, User, Phone, Mail, MapPin, CreditCard, Loader2 } from "lucide-react";
+import {
+  CheckCircle, Upload, Camera, Bike, FileText, User,
+  Phone, Mail, MapPin, CreditCard, Loader2, X, ImageIcon,
+} from "lucide-react";
+
+const NRIC_REGEX = /^[STFGM]\d{7}[A-Z]$/;
+const SG_PHONE_REGEX = /^\+65\d{8}$/;
 
 const schema = z.object({
   customerName: z.string().min(2, "Name must be at least 2 characters"),
-  customerPhone: z.string().min(10, "Enter a valid phone number"),
+  customerPhone: z
+    .string()
+    .regex(SG_PHONE_REGEX, "Must be a Singapore number starting with +65 followed by 8 digits (e.g. +6591234567)"),
   customerEmail: z.string().email("Enter a valid email address"),
   customerAddress: z.string().min(10, "Please enter your full address"),
-  icNumber: z.string().min(12, "IC number must be at least 12 characters"),
+  icNumber: z
+    .string()
+    .length(9, "NRIC must be exactly 9 characters")
+    .regex(NRIC_REGEX, "Invalid NRIC format — must be 1 letter + 7 digits + 1 letter (e.g. S1234567D)"),
 });
 
 type FormData = z.infer<typeof schema>;
 
-type UploadedFile = { url: string; name: string } | null;
+type UploadedFile = { url: string; name: string; preview: string };
+
+const MAX_FILES = 2;
+const MAX_SIZE_MB = 5;
+const MAX_SIZE_BYTES = MAX_SIZE_MB * 1024 * 1024;
+const ALLOWED_TYPES = ["image/jpeg", "image/jpg", "image/png"];
 
 export default function HomePage() {
   const { toast } = useToast();
   const [submittedBookingId, setSubmittedBookingId] = useState<string | null>(null);
-  const [drivingLicense, setDrivingLicense] = useState<UploadedFile>(null);
-  const [icFile, setIcFile] = useState<UploadedFile>(null);
+  const [dlFiles, setDlFiles] = useState<UploadedFile[]>([]);
+  const [icFiles, setIcFiles] = useState<UploadedFile[]>([]);
   const [uploadingDL, setUploadingDL] = useState(false);
   const [uploadingIC, setUploadingIC] = useState(false);
 
@@ -39,22 +55,54 @@ export default function HomePage() {
 
   const form = useForm<FormData>({
     resolver: zodResolver(schema),
+    mode: "onChange",
     defaultValues: {
       customerName: "",
-      customerPhone: "",
+      customerPhone: "+65",
       customerEmail: "",
       customerAddress: "",
       icNumber: "",
     },
   });
 
-  const handleFileUpload = async (
+  const validateAndUpload = async (
     file: File,
-    setter: (v: UploadedFile) => void,
+    currentFiles: UploadedFile[],
+    setter: (v: UploadedFile[]) => void,
     setLoading: (v: boolean) => void
   ) => {
     if (!file || file.size === 0) return;
+
+    if (currentFiles.length >= MAX_FILES) {
+      toast({
+        title: "Maximum files reached",
+        description: `You can only upload up to ${MAX_FILES} images per document.`,
+        variant: "destructive",
+      });
+      return;
+    }
+
+    if (!ALLOWED_TYPES.includes(file.type)) {
+      toast({
+        title: "Invalid file type",
+        description: "Only JPG and PNG images are accepted.",
+        variant: "destructive",
+      });
+      return;
+    }
+
+    if (file.size > MAX_SIZE_BYTES) {
+      toast({
+        title: "File too large",
+        description: `Maximum file size is ${MAX_SIZE_MB}MB. Your file is ${(file.size / 1024 / 1024).toFixed(1)}MB.`,
+        variant: "destructive",
+      });
+      return;
+    }
+
+    const preview = URL.createObjectURL(file);
     setLoading(true);
+
     try {
       const formData = new FormData();
       formData.append("file", file);
@@ -70,8 +118,9 @@ export default function HomePage() {
       }
 
       const result = (await res.json()) as { url: string; fileName: string };
-      setter({ url: result.url, name: result.fileName });
+      setter([...currentFiles, { url: result.url, name: result.fileName, preview }]);
     } catch (err) {
+      URL.revokeObjectURL(preview);
       toast({
         title: "Upload failed",
         description: err instanceof Error ? err.message : "Could not upload file. Please try again.",
@@ -82,13 +131,20 @@ export default function HomePage() {
     }
   };
 
+  const removeFile = (index: number, files: UploadedFile[], setter: (v: UploadedFile[]) => void) => {
+    const updated = [...files];
+    const removed = updated.splice(index, 1)[0];
+    if (removed.preview) URL.revokeObjectURL(removed.preview);
+    setter(updated);
+  };
+
   const onSubmit = (data: FormData) => {
     createBooking.mutate(
       {
         data: {
           ...data,
-          drivingLicenseUrl: drivingLicense?.url ?? null,
-          icUrl: icFile?.url ?? null,
+          drivingLicenseUrl: dlFiles.length > 0 ? dlFiles.map((f) => f.url).join(",") : null,
+          icUrl: icFiles.length > 0 ? icFiles.map((f) => f.url).join(",") : null,
         },
       },
       {
@@ -96,11 +152,18 @@ export default function HomePage() {
           setSubmittedBookingId(booking.bookingId);
         },
         onError: () => {
-          toast({ title: "Submission failed", description: "Could not submit your booking. Please try again.", variant: "destructive" });
+          toast({
+            title: "Submission failed",
+            description: "Could not submit your booking. Please try again.",
+            variant: "destructive",
+          });
         },
       }
     );
   };
+
+  const isSubmitDisabled =
+    !form.formState.isValid || createBooking.isPending || uploadingDL || uploadingIC;
 
   if (submittedBookingId) {
     return (
@@ -115,7 +178,9 @@ export default function HomePage() {
           </p>
           <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 mb-6">
             <p className="text-sm text-amber-700 font-medium mb-1">Your Booking ID</p>
-            <p className="text-2xl font-bold text-amber-800" data-testid="text-booking-id">{submittedBookingId}</p>
+            <p className="text-2xl font-bold text-amber-800" data-testid="text-booking-id">
+              {submittedBookingId}
+            </p>
           </div>
           <p className="text-sm text-muted-foreground">
             Save this Booking ID for reference. You will receive an email once your booking is approved.
@@ -126,8 +191,10 @@ export default function HomePage() {
             onClick={() => {
               setSubmittedBookingId(null);
               form.reset();
-              setDrivingLicense(null);
-              setIcFile(null);
+              dlFiles.forEach((f) => URL.revokeObjectURL(f.preview));
+              icFiles.forEach((f) => URL.revokeObjectURL(f.preview));
+              setDlFiles([]);
+              setIcFiles([]);
             }}
           >
             Submit Another Booking
@@ -139,7 +206,6 @@ export default function HomePage() {
 
   return (
     <div className="min-h-screen bg-background">
-      {/* Header */}
       <div className="bg-sidebar text-white">
         <div className="max-w-2xl mx-auto px-4 py-6 flex items-center gap-3">
           <div className="w-10 h-10 rounded-lg bg-primary flex items-center justify-center">
@@ -160,7 +226,7 @@ export default function HomePage() {
           </p>
         </div>
 
-        <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-6">
+        <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-6" noValidate>
           {/* Personal Information */}
           <div className="bg-card border border-card-border rounded-xl p-5 space-y-4">
             <h3 className="font-semibold text-foreground flex items-center gap-2">
@@ -169,11 +235,13 @@ export default function HomePage() {
             </h3>
 
             <div className="space-y-2">
-              <Label htmlFor="customerName">Full Name <span className="text-destructive">*</span></Label>
+              <Label htmlFor="customerName">
+                Full Name <span className="text-destructive">*</span>
+              </Label>
               <Input
                 id="customerName"
                 data-testid="input-customer-name"
-                placeholder="As per IC"
+                placeholder="As per NRIC"
                 {...form.register("customerName")}
               />
               {form.formState.errors.customerName && (
@@ -183,14 +251,16 @@ export default function HomePage() {
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div className="space-y-2">
-                <Label htmlFor="customerPhone">Phone Number <span className="text-destructive">*</span></Label>
+                <Label htmlFor="customerPhone">
+                  Phone Number <span className="text-destructive">*</span>
+                </Label>
                 <div className="relative">
                   <Phone className="absolute left-3 top-2.5 w-4 h-4 text-muted-foreground" />
                   <Input
                     id="customerPhone"
                     data-testid="input-customer-phone"
                     className="pl-9"
-                    placeholder="01X-XXXXXXXX"
+                    placeholder="+6591234567"
                     {...form.register("customerPhone")}
                   />
                 </div>
@@ -200,7 +270,9 @@ export default function HomePage() {
               </div>
 
               <div className="space-y-2">
-                <Label htmlFor="customerEmail">Email Address <span className="text-destructive">*</span></Label>
+                <Label htmlFor="customerEmail">
+                  Email Address <span className="text-destructive">*</span>
+                </Label>
                 <div className="relative">
                   <Mail className="absolute left-3 top-2.5 w-4 h-4 text-muted-foreground" />
                   <Input
@@ -219,14 +291,16 @@ export default function HomePage() {
             </div>
 
             <div className="space-y-2">
-              <Label htmlFor="customerAddress">Full Address <span className="text-destructive">*</span></Label>
+              <Label htmlFor="customerAddress">
+                Full Address <span className="text-destructive">*</span>
+              </Label>
               <div className="relative">
                 <MapPin className="absolute left-3 top-2.5 w-4 h-4 text-muted-foreground" />
                 <Textarea
                   id="customerAddress"
                   data-testid="input-customer-address"
                   className="pl-9 resize-none"
-                  placeholder="No. XX, Jalan ..., Taman ..., Postcode, City, State"
+                  placeholder="Block/Unit, Street, Postal Code, Singapore"
                   rows={2}
                   {...form.register("customerAddress")}
                 />
@@ -237,17 +311,25 @@ export default function HomePage() {
             </div>
 
             <div className="space-y-2">
-              <Label htmlFor="icNumber">IC Number <span className="text-destructive">*</span></Label>
+              <Label htmlFor="icNumber">
+                NRIC Number <span className="text-destructive">*</span>
+              </Label>
               <div className="relative">
                 <CreditCard className="absolute left-3 top-2.5 w-4 h-4 text-muted-foreground" />
                 <Input
                   id="icNumber"
                   data-testid="input-ic-number"
-                  className="pl-9"
-                  placeholder="XXXXXX-XX-XXXX"
-                  {...form.register("icNumber")}
+                  className="pl-9 uppercase tracking-widest"
+                  placeholder="S1234567D"
+                  maxLength={9}
+                  {...form.register("icNumber", {
+                    setValueAs: (v: string) => v.toUpperCase().trim(),
+                  })}
                 />
               </div>
+              <p className="text-xs text-muted-foreground">
+                9 characters: 1 letter + 7 digits + 1 letter (e.g. S1234567D)
+              </p>
               {form.formState.errors.icNumber && (
                 <p className="text-destructive text-xs">{form.formState.errors.icNumber.message}</p>
               )}
@@ -255,32 +337,36 @@ export default function HomePage() {
           </div>
 
           {/* Document Uploads */}
-          <div className="bg-card border border-card-border rounded-xl p-5 space-y-4">
-            <h3 className="font-semibold text-foreground flex items-center gap-2">
-              <FileText className="w-4 h-4 text-primary" />
-              Document Uploads
-            </h3>
-            <p className="text-xs text-muted-foreground">Upload photos of your documents. You can use your camera or select from your gallery.</p>
+          <div className="bg-card border border-card-border rounded-xl p-5 space-y-5">
+            <div>
+              <h3 className="font-semibold text-foreground flex items-center gap-2">
+                <FileText className="w-4 h-4 text-primary" />
+                Document Uploads
+              </h3>
+              <p className="text-xs text-muted-foreground mt-1">
+                JPG or PNG only · Max 5MB per file · Up to 2 photos per document
+              </p>
+            </div>
 
-            {/* Driving License Upload */}
-            <FileUploadField
+            <MultiFileUploadField
               label="Driving License"
-              value={drivingLicense}
+              files={dlFiles}
               loading={uploadingDL}
               fileRef={dlFileRef}
               camRef={dlCamRef}
-              onFileChange={(file) => handleFileUpload(file, setDrivingLicense, setUploadingDL)}
+              onFileChange={(file) => validateAndUpload(file, dlFiles, setDlFiles, setUploadingDL)}
+              onRemove={(i) => removeFile(i, dlFiles, setDlFiles)}
               testId="driving-license"
             />
 
-            {/* IC Upload */}
-            <FileUploadField
-              label="Identity Card (IC)"
-              value={icFile}
+            <MultiFileUploadField
+              label="Identity Card (NRIC)"
+              files={icFiles}
               loading={uploadingIC}
               fileRef={icFileRef}
               camRef={icCamRef}
-              onFileChange={(file) => handleFileUpload(file, setIcFile, setUploadingIC)}
+              onFileChange={(file) => validateAndUpload(file, icFiles, setIcFiles, setUploadingIC)}
+              onRemove={(i) => removeFile(i, icFiles, setIcFiles)}
               testId="ic"
             />
           </div>
@@ -290,7 +376,7 @@ export default function HomePage() {
             type="submit"
             size="lg"
             className="w-full"
-            disabled={createBooking.isPending}
+            disabled={isSubmitDisabled}
             data-testid="button-submit"
           >
             {createBooking.isPending ? (
@@ -312,77 +398,138 @@ export default function HomePage() {
   );
 }
 
-function FileUploadField({
+function MultiFileUploadField({
   label,
-  value,
+  files,
   loading,
   fileRef,
   camRef,
   onFileChange,
+  onRemove,
   testId,
 }: {
   label: string;
-  value: UploadedFile;
+  files: UploadedFile[];
   loading: boolean;
   fileRef: React.RefObject<HTMLInputElement | null>;
   camRef: React.RefObject<HTMLInputElement | null>;
   onFileChange: (f: File) => void;
+  onRemove: (i: number) => void;
   testId: string;
 }) {
+  const canAddMore = files.length < MAX_FILES;
+
   return (
-    <div className="space-y-2">
-      <Label>{label}</Label>
-      {value ? (
-        <div className="flex items-center gap-3 p-3 bg-green-50 border border-green-200 rounded-lg">
-          <CheckCircle className="w-4 h-4 text-green-600 flex-shrink-0" />
-          <span className="text-sm text-green-700 truncate">{value.name}</span>
-          <button
-            type="button"
-            onClick={() => onFileChange(new File([], ""))}
-            className="ml-auto text-xs text-muted-foreground hover:text-foreground"
-          >
-            Change
-          </button>
+    <div className="space-y-3">
+      <div className="flex items-center justify-between">
+        <Label>{label}</Label>
+        <span className="text-xs text-muted-foreground font-medium">
+          {files.length}/{MAX_FILES} uploaded
+        </span>
+      </div>
+
+      {files.length > 0 && (
+        <div className="flex flex-wrap gap-3">
+          {files.map((f, i) => (
+            <div key={i} className="relative group">
+              <div className="w-24 h-24 rounded-xl border-2 border-border overflow-hidden bg-muted flex items-center justify-center">
+                <img src={f.preview} alt={`Upload ${i + 1}`} className="w-full h-full object-cover" />
+              </div>
+              <button
+                type="button"
+                onClick={() => onRemove(i)}
+                className="absolute -top-2 -right-2 w-6 h-6 bg-destructive text-white rounded-full flex items-center justify-center shadow-sm opacity-0 group-hover:opacity-100 transition-opacity"
+                aria-label="Remove"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+              <p className="text-xs text-muted-foreground mt-1 text-center">Photo {i + 1}</p>
+            </div>
+          ))}
+
+          {canAddMore && loading && (
+            <div className="w-24 h-24 rounded-xl border-2 border-dashed border-border bg-muted flex items-center justify-center">
+              <Loader2 className="w-5 h-5 animate-spin text-muted-foreground" />
+            </div>
+          )}
         </div>
-      ) : (
+      )}
+
+      {canAddMore && !loading && (
         <div className="flex gap-2">
           <button
             type="button"
             data-testid={`button-${testId}-camera`}
-            onClick={() => camRef.current?.click()}
-            disabled={loading}
-            className="flex-1 flex items-center justify-center gap-2 px-3 py-2.5 border-2 border-dashed border-border rounded-lg text-sm text-muted-foreground hover:border-primary hover:text-primary transition-colors disabled:opacity-50"
+            onClick={() => {
+              if (camRef.current) {
+                camRef.current.value = "";
+                camRef.current.click();
+              }
+            }}
+            className="flex-1 flex items-center justify-center gap-2 px-3 py-3 border-2 border-dashed border-border rounded-xl text-sm text-muted-foreground hover:border-primary hover:text-primary transition-colors"
           >
-            {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Camera className="w-4 h-4" />}
+            <Camera className="w-4 h-4" />
             Camera
           </button>
           <button
             type="button"
             data-testid={`button-${testId}-file`}
-            onClick={() => fileRef.current?.click()}
-            disabled={loading}
-            className="flex-1 flex items-center justify-center gap-2 px-3 py-2.5 border-2 border-dashed border-border rounded-lg text-sm text-muted-foreground hover:border-primary hover:text-primary transition-colors disabled:opacity-50"
+            onClick={() => {
+              if (fileRef.current) {
+                fileRef.current.value = "";
+                fileRef.current.click();
+              }
+            }}
+            className="flex-1 flex items-center justify-center gap-2 px-3 py-3 border-2 border-dashed border-border rounded-xl text-sm text-muted-foreground hover:border-primary hover:text-primary transition-colors"
           >
-            {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Upload className="w-4 h-4" />}
+            <Upload className="w-4 h-4" />
             Upload File
           </button>
         </div>
       )}
+
+      {files.length === 0 && loading && (
+        <div className="flex items-center justify-center gap-2 py-4 text-sm text-muted-foreground">
+          <Loader2 className="w-4 h-4 animate-spin" />
+          Uploading...
+        </div>
+      )}
+
+      {!canAddMore && (
+        <div className="flex items-center gap-1.5 text-xs text-green-700 font-medium">
+          <CheckCircle className="w-3.5 h-3.5" />
+          Maximum {MAX_FILES} photos uploaded
+        </div>
+      )}
+
       <input
         ref={camRef}
         type="file"
-        accept="image/*"
+        accept="image/jpeg,image/jpg,image/png"
         capture="environment"
         className="hidden"
-        onChange={(e) => { const f = e.target.files?.[0]; if (f) onFileChange(f); }}
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          if (f) onFileChange(f);
+        }}
       />
       <input
         ref={fileRef}
         type="file"
-        accept="image/*,application/pdf"
+        accept="image/jpeg,image/jpg,image/png"
         className="hidden"
-        onChange={(e) => { const f = e.target.files?.[0]; if (f) onFileChange(f); }}
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          if (f) onFileChange(f);
+        }}
       />
+
+      {files.length === 0 && !loading && (
+        <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+          <ImageIcon className="w-3.5 h-3.5" />
+          JPG or PNG · Max 5MB · Up to 2 photos
+        </div>
+      )}
     </div>
   );
 }

@@ -13,6 +13,11 @@ import { useState } from "react";
 
 type Period = "daily" | "weekly" | "monthly";
 
+const SGD = (amount: number) => `S$ ${amount.toFixed(2)}`;
+
+const fmtDate = (iso: string) =>
+  new Date(iso).toLocaleDateString("en-SG", { timeZone: "Asia/Singapore" });
+
 export default function AdminDashboard() {
   const [, setLocation] = useLocation();
   const [period, setPeriod] = useState<Period>("monthly");
@@ -63,7 +68,7 @@ export default function AdminDashboard() {
     },
     {
       label: "Total Revenue",
-      value: `RM ${(summary?.totalRevenue ?? 0).toFixed(2)}`,
+      value: SGD(summary?.totalRevenue ?? 0),
       icon: Wallet,
       color: "text-primary",
       bg: "bg-amber-50",
@@ -88,7 +93,10 @@ export default function AdminDashboard() {
               {summaryLoading ? (
                 <div className="h-7 w-16 bg-muted animate-pulse rounded" />
               ) : (
-                <div className="text-xl font-bold text-foreground" data-testid={`stat-${label.toLowerCase().replace(/\s+/g, "-")}`}>
+                <div
+                  className="text-xl font-bold text-foreground"
+                  data-testid={`stat-${label.toLowerCase().replace(/\s+/g, "-")}`}
+                >
                   {value}
                 </div>
               )}
@@ -100,7 +108,7 @@ export default function AdminDashboard() {
         {/* Revenue Chart */}
         <div className="bg-card border border-card-border rounded-xl p-5">
           <div className="flex items-center justify-between mb-4">
-            <h2 className="font-semibold text-foreground">Revenue Overview</h2>
+            <h2 className="font-semibold text-foreground">Revenue Overview (SGD)</h2>
             <div className="flex gap-1">
               {(["daily", "weekly", "monthly"] as Period[]).map((p) => (
                 <button
@@ -139,10 +147,10 @@ export default function AdminDashboard() {
                   tick={{ fontSize: 11, fill: "hsl(var(--muted-foreground))" }}
                   axisLine={false}
                   tickLine={false}
-                  tickFormatter={(v) => `RM${v}`}
+                  tickFormatter={(v) => `S$${v}`}
                 />
                 <Tooltip
-                  formatter={(value: number) => [`RM ${value.toFixed(2)}`, "Revenue"]}
+                  formatter={(value: number) => [SGD(value), "Revenue"]}
                   contentStyle={{ borderRadius: 8, border: "1px solid hsl(var(--border))", fontSize: 12 }}
                 />
                 <Bar dataKey="revenue" fill="hsl(var(--primary))" radius={[4, 4, 0, 0]} />
@@ -188,6 +196,7 @@ export default function AdminDashboard() {
                     </div>
                   </div>
                   <div className="flex items-center gap-3">
+                    <span className="text-xs text-muted-foreground">{fmtDate(b.createdAt)}</span>
                     <StatusBadge status={b.status} />
                     <ChevronRight className="w-4 h-4 text-muted-foreground" />
                   </div>

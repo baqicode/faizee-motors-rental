@@ -9,6 +9,9 @@ import { ChevronRight, Search, Loader2, ClipboardList } from "lucide-react";
 
 const STATUSES = ["all", "pending", "approved", "rejected", "active", "completed"];
 
+const fmtDate = (iso: string) =>
+  new Date(iso).toLocaleDateString("en-SG", { timeZone: "Asia/Singapore" });
+
 export default function AdminBookings() {
   const [, setLocation] = useLocation();
   const [search, setSearch] = useState("");
@@ -17,7 +20,13 @@ export default function AdminBookings() {
   const { data: me, isLoading: meLoading } = useGetMe({ query: { queryKey: getGetMeQueryKey() } });
   const { data: bookings, isLoading } = useGetBookings(
     status !== "all" ? { status: status as "pending" | "approved" | "rejected" | "active" | "completed" } : {},
-    { query: { queryKey: getGetBookingsQueryKey(status !== "all" ? { status: status as "pending" | "approved" | "rejected" | "active" | "completed" } : {}) } }
+    {
+      query: {
+        queryKey: getGetBookingsQueryKey(
+          status !== "all" ? { status: status as "pending" | "approved" | "rejected" | "active" | "completed" } : {}
+        ),
+      },
+    }
   );
 
   useEffect(() => {
@@ -61,7 +70,7 @@ export default function AdminBookings() {
             <Input
               data-testid="input-search"
               className="pl-9"
-              placeholder="Search by name, booking ID, phone, IC..."
+              placeholder="Search by name, booking ID, phone, NRIC..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
             />
@@ -105,7 +114,7 @@ export default function AdminBookings() {
                       <th className="text-left px-4 py-3 text-xs font-semibold text-muted-foreground">Customer</th>
                       <th className="text-left px-4 py-3 text-xs font-semibold text-muted-foreground">Phone</th>
                       <th className="text-left px-4 py-3 text-xs font-semibold text-muted-foreground">Vehicle</th>
-                      <th className="text-left px-4 py-3 text-xs font-semibold text-muted-foreground">Amount</th>
+                      <th className="text-left px-4 py-3 text-xs font-semibold text-muted-foreground">Amount (SGD)</th>
                       <th className="text-left px-4 py-3 text-xs font-semibold text-muted-foreground">Status</th>
                       <th className="text-left px-4 py-3 text-xs font-semibold text-muted-foreground">Date</th>
                       <th className="px-4 py-3" />
@@ -128,12 +137,12 @@ export default function AdminBookings() {
                           {b.vehicleModel ? `${b.vehicleModel} (${b.vehicleNumber})` : "-"}
                         </td>
                         <td className="px-4 py-3 text-foreground font-medium">
-                          {b.rentalAmount != null ? `RM ${Number(b.rentalAmount).toFixed(2)}` : "-"}
+                          {b.rentalAmount != null ? `S$ ${Number(b.rentalAmount).toFixed(2)}` : "-"}
                         </td>
-                        <td className="px-4 py-3"><StatusBadge status={b.status} /></td>
-                        <td className="px-4 py-3 text-xs text-muted-foreground">
-                          {new Date(b.createdAt).toLocaleDateString("en-MY")}
+                        <td className="px-4 py-3">
+                          <StatusBadge status={b.status} />
                         </td>
+                        <td className="px-4 py-3 text-xs text-muted-foreground">{fmtDate(b.createdAt)}</td>
                         <td className="px-4 py-3">
                           <Link
                             href={`/admin/bookings/${b.id}`}

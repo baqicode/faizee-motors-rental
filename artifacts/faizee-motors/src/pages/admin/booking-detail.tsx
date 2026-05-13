@@ -285,7 +285,7 @@ export default function AdminBookingDetail() {
               />
             </div>
             <div className="space-y-1.5">
-              <Label htmlFor="rentalAmount">Rental Amount (RM)</Label>
+              <Label htmlFor="rentalAmount">Rental Amount (S$)</Label>
               <div className="relative">
                 <DollarSign className="absolute left-3 top-2.5 w-4 h-4 text-muted-foreground" />
                 <Input
@@ -302,7 +302,7 @@ export default function AdminBookingDetail() {
               </div>
             </div>
             <div className="space-y-1.5">
-              <Label htmlFor="depositPaid">Deposit Paid (RM)</Label>
+              <Label htmlFor="depositPaid">Deposit Paid (S$)</Label>
               <div className="relative">
                 <DollarSign className="absolute left-3 top-2.5 w-4 h-4 text-muted-foreground" />
                 <Input

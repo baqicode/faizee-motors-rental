@@ -31,7 +31,7 @@ export default function AdminLogin() {
 
   const form = useForm<FormData>({
     resolver: zodResolver(schema),
-    defaultValues: { email: "faizeemotors@gmail.com", password: "" },
+    defaultValues: { email: "", password: "" },
   });
 
   const onSubmit = (data: FormData) => {
@@ -73,6 +73,8 @@ export default function AdminLogin() {
                 id="email"
                 data-testid="input-email"
                 type="email"
+                autoComplete="email"
+                placeholder="Enter your email"
                 {...form.register("email")}
               />
               {form.formState.errors.email && (
@@ -86,6 +88,7 @@ export default function AdminLogin() {
                 id="password"
                 data-testid="input-password"
                 type="password"
+                autoComplete="current-password"
                 placeholder="Enter your password"
                 {...form.register("password")}
               />
@@ -110,10 +113,6 @@ export default function AdminLogin() {
               )}
             </Button>
           </form>
-
-          <p className="text-center text-xs text-muted-foreground mt-4">
-            Default password: faizee2025
-          </p>
         </div>
       </div>
     </div>
