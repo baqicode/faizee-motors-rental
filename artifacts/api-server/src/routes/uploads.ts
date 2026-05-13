@@ -1,41 +1,45 @@
 import { Router } from "express";
-import { writeFileSync, mkdirSync } from "fs";
+import multer from "multer";
+import { mkdirSync } from "fs";
 import { join } from "path";
-import { UploadFileBody } from "@workspace/api-zod";
 
 const router = Router();
 
 const UPLOADS_DIR = join(process.cwd(), "uploads");
 
-try {
-  mkdirSync(UPLOADS_DIR, { recursive: true });
-} catch {}
+mkdirSync(UPLOADS_DIR, { recursive: true });
 
-router.post("/uploads/file", (req, res) => {
-  const parsed = UploadFileBody.safeParse(req.body);
-  if (!parsed.success) {
-    res.status(400).json({ error: "Invalid request body" });
+const storage = multer.diskStorage({
+  destination: (_req, _file, cb) => {
+    cb(null, UPLOADS_DIR);
+  },
+  filename: (_req, file, cb) => {
+    const timestamp = Date.now();
+    const safeName = file.originalname.replace(/[^a-zA-Z0-9._-]/g, "_");
+    cb(null, `${timestamp}-${safeName}`);
+  },
+});
+
+const upload = multer({
+  storage,
+  limits: { fileSize: 15 * 1024 * 1024 },
+  fileFilter: (_req, file, cb) => {
+    const allowed = ["image/jpeg", "image/jpg", "image/png", "image/webp", "application/pdf"];
+    if (allowed.includes(file.mimetype)) {
+      cb(null, true);
+    } else {
+      cb(new Error("Only images (jpg, png, webp) and PDFs are allowed"));
+    }
+  },
+});
+
+router.post("/uploads/file", upload.single("file"), (req, res) => {
+  if (!req.file) {
+    res.status(400).json({ error: "No file uploaded" });
     return;
   }
-
-  const { fileName, fileData, fileType } = parsed.data;
-
-  try {
-    const base64Data = fileData.replace(/^data:[^;]+;base64,/, "");
-    const buffer = Buffer.from(base64Data, "base64");
-
-    const timestamp = Date.now();
-    const safeName = fileName.replace(/[^a-zA-Z0-9._-]/g, "_");
-    const storedName = `${timestamp}-${safeName}`;
-    const filePath = join(UPLOADS_DIR, storedName);
-
-    writeFileSync(filePath, buffer);
-
-    const url = `/api/uploads/${storedName}`;
-    res.json({ url, fileName: storedName });
-  } catch (err) {
-    res.status(500).json({ error: "Failed to save file" });
-  }
+  const url = `/api/uploads/${req.file.filename}`;
+  res.json({ url, fileName: req.file.filename });
 });
 
 router.get("/uploads/:filename", (req, res) => {

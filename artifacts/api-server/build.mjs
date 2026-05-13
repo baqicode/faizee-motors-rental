@@ -31,6 +31,7 @@ async function buildAll() {
       "*.node",
       "pdfkit",
       "fontkit",
+      "multer",
       "sharp",
       "better-sqlite3",
       "sqlite3",

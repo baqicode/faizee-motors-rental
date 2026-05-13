@@ -2,7 +2,7 @@ import { useState, useRef } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
-import { useCreateBooking, useUploadFile } from "@workspace/api-client-react";
+import { useCreateBooking } from "@workspace/api-client-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -36,7 +36,6 @@ export default function HomePage() {
   const icCamRef = useRef<HTMLInputElement>(null);
 
   const createBooking = useCreateBooking();
-  const uploadFile = useUploadFile();
 
   const form = useForm<FormData>({
     resolver: zodResolver(schema),
@@ -54,27 +53,31 @@ export default function HomePage() {
     setter: (v: UploadedFile) => void,
     setLoading: (v: boolean) => void
   ) => {
+    if (!file || file.size === 0) return;
     setLoading(true);
     try {
-      const reader = new FileReader();
-      reader.onload = async (e) => {
-        const base64 = (e.target?.result as string) ?? "";
-        uploadFile.mutate(
-          { data: { fileName: file.name, fileData: base64, fileType: file.type } },
-          {
-            onSuccess: (result) => {
-              setter({ url: result.url, name: result.fileName });
-              setLoading(false);
-            },
-            onError: () => {
-              toast({ title: "Upload failed", description: "Could not upload file. Please try again.", variant: "destructive" });
-              setLoading(false);
-            },
-          }
-        );
-      };
-      reader.readAsDataURL(file);
-    } catch {
+      const formData = new FormData();
+      formData.append("file", file);
+
+      const res = await fetch("/api/uploads/file", {
+        method: "POST",
+        body: formData,
+      });
+
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error((err as { error?: string }).error ?? "Upload failed");
+      }
+
+      const result = (await res.json()) as { url: string; fileName: string };
+      setter({ url: result.url, name: result.fileName });
+    } catch (err) {
+      toast({
+        title: "Upload failed",
+        description: err instanceof Error ? err.message : "Could not upload file. Please try again.",
+        variant: "destructive",
+      });
+    } finally {
       setLoading(false);
     }
   };
